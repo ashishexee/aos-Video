@@ -137,7 +137,7 @@
             app:iconSpaceReserved="false"/>
         <Preference
             android:key="external_player_choice"
-            android:summary="@string/external_player_summary_default"
+            android:summary="@string/external_player_rex_summary"
             android:title="@string/external_player_choice_title"
             app:iconSpaceReserved="false"/>
     </PreferenceScreen>

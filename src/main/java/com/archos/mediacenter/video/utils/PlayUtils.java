@@ -16,16 +16,12 @@ package com.archos.mediacenter.video.utils;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Parcelable;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 import androidx.preference.PreferenceManager;
 
@@ -52,9 +48,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Created by vapillon on 15/04/15.
@@ -180,7 +174,7 @@ public class PlayUtils implements IndexHelper.Listener {
         mExternalPlayerWithResultStarter = externalPlayerWithResultStarter;
         mResumePosition = resumePosition;
         mPlaylistId = playlistId;
-        if (allow3rdPartyPlayer(context)) {
+        if (useRexPlayer(context)) {
             // prepare subs only for external player to provide list to 3rd party player
             // subs are fetched in /storage/emulated/0/Android/data/org.courville.nova/cache/subtitles/ during preFetchHTTPSubtitlesAndPrepareUpnpSubs
             if (log.isDebugEnabled()) log.debug("startPlayer: prepareSubs");
@@ -289,10 +283,13 @@ public class PlayUtils implements IndexHelper.Listener {
     }
 
     private void onResumeReady(Context context, Video video, final String mimeType, int resume, boolean legacyPlayer, int resumePosition, ExternalPlayerWithResultStarter externalPlayerWithResultStarter, long playlistId){
+        // Nova fork: REX when external playback is on and REX is installed,
+        // otherwise the built-in Nova player (see ExternalPlayerChoice).
+        final boolean useRex = useRexPlayer(context);
         Intent intent = new Intent(Intent.ACTION_VIEW);
         Uri dataUri = video.getUri();
         Uri fileUri = null;
-        if (!allow3rdPartyPlayer(context)) {
+        if (!useRex) {
             if (log.isDebugEnabled()) log.debug("onResumeReady: nova player");
             intent.putExtra(PlayerService.VIDEO, video);
             intent.setClass(context, PlayerActivity.class);
@@ -391,51 +388,14 @@ public class PlayUtils implements IndexHelper.Listener {
 
         ExternalPlayerResultListener.ExternalPositionExtra.setAllPositionExtras(intent,resumePosition );
 
-        // Nova fork: launch the remembered (or system-default) external player
-        // directly instead of showing the Android resolver on every tap.
-        // Stock ACTION_VIEW re-asks per mime type (its "Always" default is
-        // per-type), which is slow and repetitive; a remembered component is
-        // instant and asked once. Falls back to the bare intent (resolver)
-        // when no Activity is available to show the one-time picker.
-        if (allow3rdPartyPlayer(context)) {
-            String remembered = ExternalPlayerChoice.rememberedComponent(context);
-            String systemDefault = null;
-            if (remembered == null) {
-                try {
-                    ResolveInfo def = context.getPackageManager().resolveActivity(
-                            new Intent(Intent.ACTION_VIEW).setDataAndType(dataUri, mimeType),
-                            PackageManager.MATCH_DEFAULT_ONLY);
-                    if (def != null && def.activityInfo != null) {
-                        systemDefault = new ComponentName(
-                                def.activityInfo.packageName, def.activityInfo.name).flattenToString();
-                    }
-                } catch (RuntimeException ignored) {
-                    systemDefault = null;
-                }
-            }
-            ExternalPlayerChoice.Decision decision =
-                    ExternalPlayerChoice.decide(remembered, systemDefault);
-            if (decision == ExternalPlayerChoice.Decision.SHOW_PICKER) {
-                if (context instanceof Activity && !((Activity) context).isFinishing()) {
-                    showExternalPlayerPicker((Activity) context, intent, mimeType, dataUri,
-                            video, externalPlayerWithResultStarter);
-                    return;
-                }
-                // non-activity context: fall through to the bare intent (system resolver)
-            } else {
-                String component = decision == ExternalPlayerChoice.Decision.DIRECT_REMEMBERED
-                        ? remembered : systemDefault;
-                String[] pc = ExternalPlayerChoice.parseComponent(component);
-                if (pc != null) {
-                    intent.setClassName(pc[0], pc[1]);
-                    if (decision == ExternalPlayerChoice.Decision.DIRECT_SYSTEM_DEFAULT) {
-                        saveExternalPlayerChoice(context, pc[0], pc[1]);
-                    }
-                }
-            }
+        // Nova fork: REX Player is THE external player — explicit component,
+        // no Android resolver. (useRex false paths took the internal branch.)
+        if (useRex) {
+            intent.setClassName(ExternalPlayerChoice.REX_PACKAGE,
+                    ExternalPlayerChoice.REX_PLAYER_CLASS);
         }
         try {
-            if(externalPlayerWithResultStarter==null||!allow3rdPartyPlayer(context)) {
+            if(externalPlayerWithResultStarter==null||!useRex) {
                 if (!((Activity) context).isFinishing()) {
                     context.startActivity(intent);
                 }
@@ -447,12 +407,25 @@ public class PlayUtils implements IndexHelper.Listener {
                 }
             }
         } catch (ActivityNotFoundException e) {
-            // Nova fork: remembered player uninstalled/disabled -> forget it so the
-            // next launch re-asks via the picker instead of failing every time.
-            if (intent.getComponent() != null) {
-                ExternalPlayerChoice.clear(context);
+            // Nova fork: REX unavailable at launch time (e.g. just uninstalled)
+            // -> fall back to the built-in Nova player instead of failing.
+            boolean fellBack = false;
+            if (useRex) {
+                try {
+                    Intent internal = new Intent(Intent.ACTION_VIEW);
+                    internal.putExtra(PlayerService.VIDEO, video);
+                    internal.setClass(context, PlayerActivity.class);
+                    internal.setDataAndType(video.getUri(), mimeType);
+                    if (!((Activity) context).isFinishing()) {
+                        context.startActivity(internal);
+                        fellBack = true;
+                    }
+                } catch (Exception ignored) {
+                }
             }
-            Toast.makeText(context, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
+            if (!fellBack) {
+                Toast.makeText(context, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -505,130 +478,24 @@ public class PlayUtils implements IndexHelper.Listener {
         }
     }
 
-    private static void saveExternalPlayerChoice(Context context, String pkg, String cls) {
-        String label = pkg;
+    private static boolean isPackageInstalled(Context context, String pkg) {
         try {
-            PackageManager pm = context.getPackageManager();
-            CharSequence loaded = pm.getActivityInfo(new ComponentName(pkg, cls), 0).loadLabel(pm);
-            if (loaded != null && loaded.length() > 0) {
-                label = loaded.toString();
-            }
-        } catch (Exception ignored) {
+            context.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
-        ExternalPlayerChoice.save(context, pkg, cls, label);
-    }
-
-    /** Video players handling ACTION_VIEW for the given type, deduped by package, ourselves excluded. */
-    private static List<ResolveInfo> queryExternalPlayers(Context context, Uri data, String mimeType) {
-        PackageManager pm = context.getPackageManager();
-        Intent probe = new Intent(Intent.ACTION_VIEW);
-        probe.setDataAndType(data != null ? data : Uri.EMPTY,
-                (mimeType != null && !mimeType.isEmpty()) ? mimeType : "video/*");
-        List<ResolveInfo> all = null;
-        try {
-            all = pm.queryIntentActivities(probe, 0);
-        } catch (RuntimeException ignored) {
-        }
-        Map<String, ResolveInfo> byPackage = new LinkedHashMap<>();
-        if (all != null) {
-            for (ResolveInfo ri : all) {
-                if (ri.activityInfo == null) {
-                    continue;
-                }
-                String pkg = ri.activityInfo.packageName;
-                String cls = ri.activityInfo.name;
-                if (context.getPackageName().equals(pkg)) {
-                    continue;
-                }
-                if (cls != null && cls.contains("ResolverActivity")) {
-                    continue;
-                }
-                if (!byPackage.containsKey(pkg)) {
-                    byPackage.put(pkg, ri);
-                }
-            }
-        }
-        return new ArrayList<>(byPackage.values());
     }
 
     /**
-     * One-time in-app player picker: on pick, persist the choice (so it is
-     * never asked again) and launch the prepared intent with that component.
+     * Nova fork: REX Player is THE external player. True only when the user
+     * enabled external playback AND the stable REX package is installed;
+     * otherwise playback uses the built-in Nova player (no resolver/picker).
      */
-    private void showExternalPlayerPicker(Activity activity, Intent launchIntent, String mimeType,
-                                          Uri dataUri, Video video,
-                                          ExternalPlayerWithResultStarter starter) {
-        List<ResolveInfo> players = queryExternalPlayers(activity, dataUri, mimeType);
-        if (players.isEmpty()) {
-            Toast.makeText(activity, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        PackageManager pm = activity.getPackageManager();
-        CharSequence[] labels = new CharSequence[players.size()];
-        for (int i = 0; i < players.size(); i++) {
-            CharSequence label = players.get(i).loadLabel(pm);
-            labels[i] = (label != null && label.length() > 0)
-                    ? label : players.get(i).activityInfo.packageName;
-        }
-        new AlertDialog.Builder(activity)
-                .setTitle(R.string.external_player_choose)
-                .setItems(labels, (dialog, which) -> {
-                    ResolveInfo ri = players.get(which);
-                    String pkg = ri.activityInfo.packageName;
-                    String cls = ri.activityInfo.name;
-                    saveExternalPlayerChoice(activity, pkg, cls);
-                    launchIntent.setClassName(pkg, cls);
-                    try {
-                        if (starter == null || !allow3rdPartyPlayer(activity)) {
-                            if (!activity.isFinishing()) {
-                                activity.startActivity(launchIntent);
-                            }
-                        } else {
-                            ExternalPlayerResultListener.getInstance().init(activity, video.getUri(), dataUri, mVideoDbInfo);
-                            if (!activity.isFinishing()) {
-                                ExternalPlayerService.startService(activity);
-                                starter.startActivityWithResultListener(launchIntent);
-                            }
-                        }
-                    } catch (ActivityNotFoundException e) {
-                        ExternalPlayerChoice.clear(activity);
-                        Toast.makeText(activity, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    /**
-     * Settings entry point: (re)pick the remembered external player, or clear
-     * it ("Ask every time" = previous stock behaviour). {@code onChanged} runs
-     * on the UI thread after the choice is stored.
-     */
-    public static void showExternalPlayerSettingsPicker(Activity activity, Runnable onChanged) {
-        List<ResolveInfo> players = queryExternalPlayers(activity, null, "video/*");
-        PackageManager pm = activity.getPackageManager();
-        List<CharSequence> labels = new ArrayList<>();
-        labels.add(activity.getString(R.string.external_player_ask_every_time));
-        for (ResolveInfo ri : players) {
-            CharSequence label = ri.loadLabel(pm);
-            labels.add((label != null && label.length() > 0)
-                    ? label : ri.activityInfo.packageName);
-        }
-        new AlertDialog.Builder(activity)
-                .setTitle(R.string.external_player_choose)
-                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
-                    if (which == 0) {
-                        ExternalPlayerChoice.clear(activity);
-                    } else {
-                        ResolveInfo ri = players.get(which - 1);
-                        saveExternalPlayerChoice(activity, ri.activityInfo.packageName, ri.activityInfo.name);
-                    }
-                    if (onChanged != null) {
-                        onChanged.run();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+    private static boolean useRexPlayer(Context context) {
+        return ExternalPlayerChoice.decideLaunch(allow3rdPartyPlayer(context),
+                isPackageInstalled(context, ExternalPlayerChoice.REX_PACKAGE))
+                == ExternalPlayerChoice.LaunchTarget.REX;
     }
 
     static private boolean allow3rdPartyPlayer(Context context) {

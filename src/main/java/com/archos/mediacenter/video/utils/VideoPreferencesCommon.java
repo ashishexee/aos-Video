@@ -994,16 +994,25 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         // Nova fork: remembered external player (summary = its label, click = re-pick)
         Preference externalPlayerPref = findPreference("external_player_choice");
         if (externalPlayerPref != null) {
-            java.util.function.Supplier<String> extLabel = () -> {
-                String label = ExternalPlayerChoice.rememberedLabel(getContext());
-                return label != null && !label.isEmpty()
-                        ? label : getString(R.string.external_player_summary_default);
-            };
-            externalPlayerPref.setSummary(extLabel.get());
+            // Nova fork: REX Player is the external player; row shows install
+            // status and opens the project page. Playback falls back to the
+            // built-in player automatically when REX is absent.
+            boolean rexInstalled = false;
+            try {
+                getContext().getPackageManager()
+                        .getPackageInfo(ExternalPlayerChoice.REX_PACKAGE, 0);
+                rexInstalled = true;
+            } catch (Exception ignored) {
+            }
+            final boolean rexPresent = rexInstalled;
+            externalPlayerPref.setSummary(rexPresent
+                    ? R.string.external_player_rex_summary
+                    : R.string.external_player_rex_missing_summary);
             externalPlayerPref.setOnPreferenceClickListener(preference -> {
-                if (getActivity() != null) {
-                    PlayUtils.showExternalPlayerSettingsPicker(getActivity(),
-                            () -> externalPlayerPref.setSummary(extLabel.get()));
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(ExternalPlayerChoice.REX_GITHUB_URL)));
+                } catch (Exception ignored) {
                 }
                 return true;
             });

@@ -103,6 +103,9 @@
             <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
         </intent>
 	<package android:name="org.courville.supernova" />
+        <!-- Nova fork: REX Player is the external player; visibility lets us
+             detect its presence (getPackageInfo) under Android 11+ filtering. -->
+        <package android:name="xyz.mpv.rex" />
     </queries>
 
     <application

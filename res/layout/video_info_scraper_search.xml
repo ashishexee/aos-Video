@@ -52,6 +52,11 @@
                 android:id="@+id/search"
                 style="@style/VideoInfoButton"
                 android:text="@android:string/search_go" />
+
+            <Button
+                android:id="@+id/search_by_ai"
+                style="@style/VideoInfoButton"
+                android:text="@string/get_info_by_ai" />
         </LinearLayout>
     </RelativeLayout>
 

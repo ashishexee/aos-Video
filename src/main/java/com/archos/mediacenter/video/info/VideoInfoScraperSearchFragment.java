@@ -16,6 +16,7 @@ package com.archos.mediacenter.video.info;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,9 +34,11 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.preference.PreferenceManager;
 
 import com.archos.environment.ArchosSettings;
 import com.archos.environment.NetworkState;
@@ -44,6 +47,9 @@ import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.adapters.object.Video;
 import com.archos.mediacenter.video.utils.ScraperResultsAdapter;
 import com.archos.mediascraper.BaseTags;
+import com.archos.mediascraper.ai.AiAttemptTracker;
+import com.archos.mediascraper.ai.AiScraperSettings;
+import com.archos.mediascraper.ai.AiTitleNormalizer;
 import com.archos.mediascraper.EpisodeTags;
 import com.archos.mediascraper.MovieTags;
 import com.archos.mediascraper.NfoParser;
@@ -82,6 +88,9 @@ public class VideoInfoScraperSearchFragment extends Fragment implements  Handler
     private TextView mHeaderMessage;
     private TextView mMessage;
     private Button mSearchButton;
+    // Nova fork: manual AI lookup (see searchByAi)
+    private Button mAiButton;
+    private Video mVideo;
     private View mProgressGroup;
     private View mResultsGroup;
     private ListView mList;
@@ -185,6 +194,11 @@ public class VideoInfoScraperSearchFragment extends Fragment implements  Handler
     	mHeaderMessage = (TextView) mView.findViewById(R.id.header_message);
     	mMessage = (TextView)mView.findViewById(R.id.message);
     	mSearchButton = (Button)mView.findViewById(R.id.search);
+    	// Nova fork: "Get info by AI" next to the manual search button
+    	mAiButton = (Button) mView.findViewById(R.id.search_by_ai);
+    	if (mAiButton != null) {
+    	    mAiButton.setOnClickListener(v -> searchByAi());
+    	}
     	mProgressGroup = mView.findViewById(R.id.progress_group);
     	
     	mCustomSearchContainer = mView.findViewById(R.id.custom_search_container);
@@ -294,6 +308,7 @@ public class VideoInfoScraperSearchFragment extends Fragment implements  Handler
     }
 
     public void setInfo(Video video) {
+        mVideo = video;
         mUri = Uri.parse(video.getFilePath());
         if (log.isDebugEnabled()) log.debug("setInfo: video Uri{}", mUri);
         mTitle = video.getName();
@@ -404,6 +419,86 @@ public class VideoInfoScraperSearchFragment extends Fragment implements  Handler
     /**
      * Function called when the results of the online search are received
      */
+    /**
+     * Nova fork: manual AI lookup for this (typically non-scraped) file.
+     * Asks the configured AI endpoint to normalize the filename with the full
+     * file metadata as context, then runs the stock TMDB search with the
+     * suggestion so the user picks the match as usual. Shares the persistent
+     * 2-try budget with the automatic scraper; an explicit manual click after
+     * the automatic tries are spent resets the budget (user-driven retry).
+     */
+    private void searchByAi() {
+        Context context = getActivity();
+        if (context == null || mVideo == null || mSearchInfo == null || mUri == null) {
+            return;
+        }
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        AiScraperSettings aiSettings = AiScraperSettings.read(prefs);
+        if (!aiSettings.isConfigured()) {
+            Toast.makeText(context, R.string.ai_not_configured, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final long videoId = mVideo.getId();
+        if (!AiAttemptTracker.canTry(prefs, videoId)) {
+            AiAttemptTracker.reset(prefs, videoId);
+        }
+        int attemptNo = AiAttemptTracker.attempts(prefs, videoId) + 1;
+        final String attemptHint = attemptNo <= 1 ? null : AiTitleNormalizer.SECOND_ATTEMPT_HINT;
+        AiAttemptTracker.recordAttempt(prefs, videoId);
+
+        String fileName = mUri.getLastPathSegment();
+        String path = mUri.getPath();
+        String parentPath = "";
+        if (path != null) {
+            int slash = path.lastIndexOf('/');
+            if (slash > 0) {
+                parentPath = path.substring(0, slash);
+            }
+            if (fileName == null && slash >= 0) {
+                fileName = path.substring(slash + 1);
+            }
+        }
+        int width = 0;
+        int height = 0;
+        if (mVideo.getMetadata() != null) {
+            width = mVideo.getMetadata().getVideoWidth();
+            height = mVideo.getMetadata().getVideoHeight();
+        }
+        final String fFileName = fileName;
+        final String fParentPath = parentPath;
+        final String fMetadataHint = AiTitleNormalizer.buildMetadataHint(
+                mVideo.getDurationMs(), width, height, mVideo.getSize());
+
+        if (mAiButton != null) mAiButton.setEnabled(false);
+        if (mSearchButton != null) mSearchButton.setEnabled(false);
+        if (mProgressGroup != null) mProgressGroup.setVisibility(View.VISIBLE);
+
+        new Thread(() -> {
+            AiTitleNormalizer.Result r = AiTitleNormalizer.normalize(
+                    aiSettings, AiTitleNormalizer.httpUrlConnectionClient(),
+                    fFileName, fParentPath, mTitle, fMetadataHint, attemptHint);
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> {
+                    if (mAiButton != null) mAiButton.setEnabled(true);
+                    if (mSearchButton != null) mSearchButton.setEnabled(true);
+                    if (mProgressGroup != null) mProgressGroup.setVisibility(View.GONE);
+                    if (!isAdded() || r == null) {
+                        if (isAdded()) {
+                            Toast.makeText(getActivity(), R.string.ai_no_suggestion, Toast.LENGTH_LONG).show();
+                        }
+                        return;
+                    }
+                    String suggestion = r.toSearchSuggestion();
+                    mSearchInfo.setUserInput(suggestion);
+                    mSearchInfo.setForceReParse(true);
+                    mCustomSearchEditText.setText(suggestion);
+                    // Stock flow: TMDB search with the AI suggestion, user picks the match.
+                    search();
+                });
+            }
+        }, "nova-ai-manual").start();
+    }
+
     private void handleResults() {
         if ((mResults == null || mResults.isEmpty())&&mNfoTag==null) {
             //---------------------------------------------------------------

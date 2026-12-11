@@ -3,10 +3,6 @@
 
     <string name="unknown_video_name">@string/unknown_track_name</string>
 
-    <string name="sponsor_url">https://home.courville.org/sponsor</string>
-
-    <string name="faq_url">https://home.courville.org/nova_video_player-faq/index.html</string>
-
     <string name="tmdb_movie_title_url">https://www.themoviedb.org/movie/%1$s?language=%2$s</string>
     <string name="tmdb_tvshow_title_url">https://www.themoviedb.org/tv/%1$s?language=%2$s</string>
     <string name="tvdb_title_url">http://www.thetvdb.com/?tab=series&amp;id=%1$s&amp;language=%2$s</string>
@@ -30,6 +26,7 @@
 
     <!-- Nova fork (local-only): distinct launcher label next to stock NOVA -->
     <string name="nova">Nova Local</string>
+    <string name="nova_fork_github">https://github.com/ashishexee</string>
 
     <string name="resolution_4k">4k</string>
     // do not say p since it can be i too

@@ -201,7 +201,7 @@ android {
         }
         resValue "string", "tv_search_authority", applicationId + ".leanback.search.VideoSearchProvider"
         resValue "string", "VERSION_NAME", versionName
-        resValue "string", "APP_INFO", "Nova v" + versionName + " (" + applicationId + ")"
+        resValue "string", "APP_INFO", "Nova Local v" + versionName + " (" + applicationId + ")"
     }
     bundle {
         language {

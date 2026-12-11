@@ -57,6 +57,7 @@ import androidx.preference.PreferenceManager;
 import androidx.preference.PreferenceScreen;
 
 import com.archos.environment.ArchosFeatures;
+import com.archos.mediaprovider.video.LocalLibraryRescan;
 import com.archos.mediascraper.ai.AiScraperSettings;
 import com.archos.mediascraper.ai.AiTitleNormalizer;
 import com.archos.environment.ArchosUtils;
@@ -895,10 +896,11 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         mVersionPreference = findPreference("preferences_version");
         if (mVersionPreference != null) {
             mVersionPreference.setTitle(mSharedPreferences.getString("nova_version", "@string/APP_INFO"));
-            mVersionPreference.setSummary(R.string.version_open_store_summary);
+            // Nova fork: version row carries the fork credit; click opens the author's GitHub.
+            mVersionPreference.setSummary(R.string.nova_fork_credit);
             mVersionPreference.setSelectable(true);
             mVersionPreference.setOnPreferenceClickListener(preference -> {
-                openStoreListing();
+                openForkGithub();
                 return true;
             });
         }
@@ -1775,15 +1777,10 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                         rescanPath(s);
                     }
                 }
-                // Explicitly also retry files the auto-scraper previously could not match (but not
-                // already-matched content), unlike the generic incremental scrape that scanFile() above
-                // triggers via the ContentObserver, which only looks at never-scraped files. Scoped to
-                // this user-triggered action so permanently-unmatchable content isn't retried on every
-                // silent automatic trigger.
-                Intent rescanNotFoundIntent = new Intent(AutoScrapeService.RESCAN_EVERYTHING, null, getActivity(), AutoScrapeService.class);
-                rescanNotFoundIntent.putExtra(AutoScrapeService.RESCAN_EVERYTHING, false);
-                rescanNotFoundIntent.putExtra(AutoScrapeService.RESCAN_ONLY_DESC_NOT_FOUND, true);
-                getContext().startService(rescanNotFoundIntent);
+                // Nova fork: full local force chain (import kick + retry-not-found scrape
+                // of previously unmatched files). Scoped to this explicit user action so
+                // permanently-unmatchable content isn't retried on every silent trigger.
+                LocalLibraryRescan.rescanNow(getContext(), true);
                 Toast.makeText(getActivity(), R.string.rescanning, Toast.LENGTH_SHORT).show();
                 return true;
             });
@@ -1844,6 +1841,15 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                     startActivity(new Intent(getActivity(), VideoPreferencesLicencesActivity.class));
                 else
                     startActivity(new Intent(getActivity(), VideoSettingsLicencesActivity.class));
+                return true;
+            });
+        }
+
+        // Nova fork: fork credit row -> author's GitHub profile
+        Preference forkCreditPref = findPreference("nova_fork_credit");
+        if (forkCreditPref != null) {
+            forkCreditPref.setOnPreferenceClickListener(preference -> {
+                openForkGithub();
                 return true;
             });
         }
@@ -2394,22 +2400,16 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
     }
 
     /*
-        tapping the version row opens the store listing for this app.
+        Nova fork: tapping the version row opens the fork author's GitHub profile.
      */
 
-    private void openStoreListing() {
+    private void openForkGithub() {
         Context context = getContext();
         if (context == null) return;
-        boolean googlePlay = MiscUtils.isGooglePlayServicesAvailable(context);
         try {
             context.startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse((googlePlay ? "market://details?id=" : "amzn://apps/android?p=") + context.getPackageName())));
-        } catch (ActivityNotFoundException e1) {
-            try {
-                context.startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse((googlePlay ? "http://play.google.com/store/apps/details?id=" : "http://www.amazon.com/gp/mas/dl/android?p=") + context.getPackageName())));
-            } catch (ActivityNotFoundException e2) {
-            }
+                    Uri.parse(getString(R.string.nova_fork_github))));
+        } catch (ActivityNotFoundException ignored) {
         }
     }
 

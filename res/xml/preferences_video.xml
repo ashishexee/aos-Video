@@ -780,6 +780,11 @@
             android:widgetLayout="@layout/preferences_video_trakt_button"
             app:iconSpaceReserved="false"/>
         <Preference
+            android:key="nova_fork_credit"
+            android:summary="@string/nova_fork_github"
+            android:title="@string/nova_fork_credit"
+            app:iconSpaceReserved="false"/>
+        <Preference
             android:key="preferences_video_licences"
             android:title="@string/preferences_video_licenses"
             app:iconSpaceReserved="false"/>

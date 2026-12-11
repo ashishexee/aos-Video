@@ -835,16 +835,11 @@ public class MainFragment extends BrowseSupportFragment implements LoaderManager
 
         mPreferencesRowAdapter = new ArrayObjectAdapter(new IconItemPresenter());
         mPreferencesRowAdapter.add(new Icon(Icon.ID.PREFERENCES, getString(R.string.preferences), R.drawable.ic_cog_outline));
-        mPreferencesRowAdapter.add(new Icon(Icon.ID.RESCAN, getString(R.string.rescan), R.drawable.filetype_new_rescan));
+        mPreferencesRowAdapter.add(new Icon(Icon.ID.RESCAN, getString(R.string.rescan_storage), R.drawable.filetype_new_rescan));
         mPreferencesRowAdapter.add(new Icon(Icon.ID.PRIVATE_MODE, getString(R.string.private_mode_is_on), getString(R.string.private_mode_is_off),
                                             R.drawable.ic_incognito,  R.drawable.ic_incognito_off, PrivateMode.isActive()));
         mPreferencesRowAdapter.add(new Icon(Icon.ID.LEGACY_UI, getString(R.string.leanback_legacy_ui), R.drawable.ic_tablet_cellphone));
-        mPreferencesRowAdapter.add(new Icon(Icon.ID.HELP_FAQ, getString(R.string.help_faq), R.drawable.ic_help_circle));
-
-        if (BuildConfig.ENABLE_SPONSOR) mEnableSponsor = mPrefs.getBoolean(VideoPreferencesCommon.KEY_ENABLE_SPONSOR, VideoPreferencesCommon.ENABLE_SPONSOR_DEFAULT) && BuildConfig.ENABLE_SPONSOR;
-        if (((! ArchosUtils.isInstalledfromPlayStore(getActivity().getApplicationContext())) || mEnableSponsor) && BuildConfig.ENABLE_SPONSOR) {
-            mPreferencesRowAdapter.add(new Icon(Icon.ID.SPONSOR, getString(R.string.sponsor), R.drawable.piggy_bank_256));
-        }
+        // Nova fork: Help/FAQ and Sponsor entries removed from the sidebar.
         // Must use an IconListRow to have the dedicated presenter used (see ClassPresenterSelector above)
         mRowsAdapter.add(new IconListRow(ROW_ID_PREFERENCES,
                 new HeaderItem(getString(R.string.preferences)),
@@ -1896,12 +1891,6 @@ public class MainFragment extends BrowseSupportFragment implements LoaderManager
                         new DensityTweak(vActivity)
                                 .temporaryRestoreDefaultDensity();
                         vActivity.startActivity(new Intent(vActivity, MainActivity.class));
-                        break;
-                    case HELP_FAQ:
-                        WebUtils.openWebLink(vActivity,getString(R.string.faq_url));
-                        break;
-                    case SPONSOR:
-                        WebUtils.openWebLink(vActivity,getString(R.string.sponsor_url));
                         break;
                 }
             }

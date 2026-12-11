@@ -639,6 +639,7 @@
     <string name="ai_test_failed">AI connection failed — check URL, key and model</string>
     <string name="local_rescan_on_open_title">Rescan local library on open</string>
     <string name="local_rescan_on_open_summary">On startup, refresh local storage and scrape new videos automatically</string>
+    <string name="nova_fork_credit">Made with ❤️ by ashishexee</string>
 
     <string name="enable_scrape_from_db_title">Use already scraped Information</string>
     <string name="enable_scrape_from_db_summary">If a duplicate Video is found, use already scraped information. Turn off to make your initial scrape faster!</string>

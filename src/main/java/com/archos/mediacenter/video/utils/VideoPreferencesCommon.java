@@ -881,10 +881,15 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         resetPassthroughPref(mSharedPreferences);
         migrateDolbyVisionPreference(mSharedPreferences);
 
-        // Nova fork: hide the network-shares settings screen in local-only mode.
+        // Nova fork: hide network-shares + Trakt (cloud account) settings in local-only mode.
+        boolean localOnly = NovaForkFlags.localOnly(getContext());
         Preference netshareScreen = findPreference(KEY_NETSHARE_CATEGORY);
         if (netshareScreen != null) {
-            netshareScreen.setVisible(!NovaForkFlags.localOnly(getContext()));
+            netshareScreen.setVisible(!localOnly);
+        }
+        Preference traktScreen = findPreference(KEY_TRAKT_CATEGORY);
+        if (traktScreen != null) {
+            traktScreen.setVisible(!localOnly);
         }
 
         mVersionPreference = findPreference("preferences_version");
@@ -1705,17 +1710,20 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         if (timeoutPref != null) {
             timeoutPref.setOnBindEditTextListener(editText ->
                     editText.setInputType(InputType.TYPE_CLASS_NUMBER));
-            // Persist as int (AiScraperSettings reads getInt); reject non-numbers.
+            // EditTextPreference persists a String — NEVER putInt here: an Integer
+            // under this key makes androidx.preference throw ClassCastException
+            // on the next inflation and bricks Settings (review C1).
+            // AiScraperSettings.read parses the String. Reject non-numbers.
             timeoutPref.setOnPreferenceChangeListener((pref, newValue) -> {
                 try {
-                    int value = Integer.parseInt(newValue.toString().trim());
-                    mSharedPreferences.edit()
-                            .putInt(AiScraperSettings.PREF_AI_TIMEOUT_SEC, value).apply();
+                    Integer.parseInt(newValue.toString().trim());
+                    return true;
                 } catch (NumberFormatException ignored) {
-                    // keep the previously stored value
+                    return false; // keep the previously stored value
                 }
-                return false;
             });
+            timeoutPref.setSummaryProvider(pref -> String.valueOf(
+                    AiScraperSettings.read(pref.getSharedPreferences()).timeoutSec));
         }
 
         Preference testConnectionPref = findPreference(KEY_AI_TEST_CONNECTION);

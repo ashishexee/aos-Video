@@ -1882,8 +1882,8 @@ public class MainFragment extends BrowseSupportFragment implements LoaderManager
                             throw new IllegalStateException("Sorry developer, this ugly code can work with a MainActivityLeanback only for now!");
                         break;
                     case RESCAN:
-                        // Nova fork: drawer rescan runs local import + scrape chain (incl. network refresh)
-                        LocalLibraryRescan.rescanNow(vActivity);
+                        // Nova fork: explicit manual rescan also retries not-found files
+                        LocalLibraryRescan.rescanNow(vActivity, true);
                         break;
                     case PRIVATE_MODE:
                         if (!PrivateMode.isActive() && PrivateMode.canShowDialog(vActivity))

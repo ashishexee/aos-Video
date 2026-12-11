@@ -211,6 +211,14 @@ abstract public class BrowserCategory extends ListFragment {
             lastPath = PreferenceManager.getDefaultSharedPreferences(getContext()).getString(PREFERENCE_LAST_PATH, null);
             if(!checkAvailability(mSelectedItemId, lastPath))
                 mSelectedItemId = getDefaultId();
+            // Nova fork: a stale selection pointing at a hidden network/cloud entry
+            // (legacy pref from stock, or flag toggled at runtime) must not open it.
+            if (NovaForkFlags.localOnly(getContext())
+                    && (mSelectedItemId == ITEM_ID_SMB || mSelectedItemId == ITEM_ID_UPNP
+                    || mSelectedItemId == ITEM_ID_NETWORK || mSelectedItemId == ITEM_ID_PROVIDER)) {
+                mSelectedItemId = getDefaultId();
+                lastPath = null;
+            }
 
         }
         mLayoutCallback = new LayoutCallback();
@@ -363,8 +371,8 @@ abstract public class BrowserCategory extends ListFragment {
                     ((MainActivity) getActivity()).startPreference();
                 setSelection(mSelectedItemId); //restore selection
             } else if (item.text == R.string.rescan){
-                // Nova fork: drawer rescan runs local import + scrape chain (incl. network refresh)
-                LocalLibraryRescan.rescanNow(getActivity());
+                // Nova fork: explicit manual rescan also retries not-found files
+                LocalLibraryRescan.rescanNow(getActivity(), true);
                 setSelection(mSelectedItemId); //restore selection
             } else if (item.text == R.string.help_faq){
                 WebUtils.openWebLink(getActivity(),getString(R.string.faq_url));

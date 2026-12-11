@@ -23,10 +23,12 @@ import androidx.preference.PreferenceManager;
  *
  * <p>{@code nova_local_only} defaults to {@code true} in this fork: shared
  * folders, media servers, network shortcuts and cloud/provider entries are
- * hidden from both UIs and from Settings. The underlying code, manifest
- * components and database schema are untouched — setting the flag to
- * {@code false} (e.g. via adb / `run-as` shared_prefs edit) restores every
- * entry exactly as in stock NOVA.
+ * hidden from both UIs, and the Network-shares + Trakt settings screens are
+ * hidden from Settings. (Torrent settings intentionally remain available —
+ * they serve local files and were not part of the deload list.) The
+ * underlying code, manifest components and database schema are untouched —
+ * setting the flag to {@code false} (e.g. via adb / `run-as` shared_prefs
+ * edit) restores every entry exactly as in stock NOVA.
  */
 public final class NovaForkFlags {
 

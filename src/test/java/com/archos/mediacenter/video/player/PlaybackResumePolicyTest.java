@@ -100,7 +100,7 @@ public class PlaybackResumePolicyTest {
 
     @Test
     public void contentLaunchSessionFollowsResolvedFileUri() {
-        String launch = "content://com.archos.media.videocommunity/external/video/media/7";
+        String launch = "content://org.courville.nova.local.videocommunity/external/video/media/7";
         String file = "smb://server/show/S01E01.mkv";
         assertEquals(file, PlaybackResumePolicy.sessionUriAfterResolve(launch, launch, file));
         assertEquals(file, PlaybackResumePolicy.sessionUriAfterResolve(file, file, file));

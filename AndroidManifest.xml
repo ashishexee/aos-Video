@@ -204,7 +204,7 @@
              query the suggestion cursor. -->
         <provider
             android:name="com.archos.mediacenter.video.browser.SearchProviderVideo"
-            android:authorities="browser.SearchProviderVideocommunity"
+            android:authorities="${applicationId}.searchprovider"
             android:exported="true"
             android:readPermission="android.permission.GLOBAL_SEARCH" />
 
@@ -1254,7 +1254,7 @@
         <!-- ContentProvider for media -->
         <provider
             android:name="com.archos.mediaprovider.video.VideoProvider"
-            android:authorities="com.archos.media.videocommunity;com.archos.media.scrapercommunity"
+            android:authorities="${applicationId}.videocommunity;${applicationId}.scrapercommunity"
             android:exported="false" />
         <!-- TV launchers reopen signed, read-only artwork links stored in program rows. -->
         <provider

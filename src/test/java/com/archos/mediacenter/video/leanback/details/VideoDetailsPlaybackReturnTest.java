@@ -41,7 +41,7 @@ public class VideoDetailsPlaybackReturnTest {
     private final Episode second = episode(2);
 
     private static Episode episode(int number) {
-        Uri poster = Uri.parse("android.resource://org.courville.nova/" + R.drawable.filetype_new_video);
+        Uri poster = Uri.parse("android.resource://org.courville.nova.local/" + R.drawable.filetype_new_video);
         return new Episode(number, number, 1, number, "Episode " + number, 0, 0, null, null,
                 "Show", "/show/episode-" + number + ".mkv", null, poster, 100_000, -1, 0, 0,
                 false, false, false, false, number, 0, 0, 0, null, null, null, null, -1, 1, 0);

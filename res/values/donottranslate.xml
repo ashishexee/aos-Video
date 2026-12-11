@@ -28,7 +28,8 @@
     <string name="media_library_export_prefkey">media_library_export_prefkey</string>
     <string name="media_library_import_prefkey">media_library_import_prefkey</string>
 
-    <string name="nova">Nova Video Player</string>
+    <!-- Nova fork (local-only): distinct launcher label next to stock NOVA -->
+    <string name="nova">Nova Local</string>
 
     <string name="resolution_4k">4k</string>
     // do not say p since it can be i too

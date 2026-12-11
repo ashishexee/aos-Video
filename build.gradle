@@ -151,7 +151,9 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "org.courville.nova"
+        // Nova fork (local-only): distinct package id so this build installs
+        // side-by-side with stock NOVA (org.courville.nova).
+        applicationId = "org.courville.nova.local"
         generatedDensities = []
         minSdkVersion 23
         targetSdkVersion 36

@@ -135,6 +135,11 @@
             android:summary="@string/preferences_allow_3rd_party_player_summary"
             android:title="@string/preferences_allow_3rd_party_player"
             app:iconSpaceReserved="false"/>
+        <Preference
+            android:key="external_player_choice"
+            android:summary="@string/external_player_summary_default"
+            android:title="@string/external_player_choice_title"
+            app:iconSpaceReserved="false"/>
     </PreferenceScreen>
 
     <PreferenceScreen

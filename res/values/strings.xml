@@ -640,6 +640,10 @@
     <string name="local_rescan_on_open_title">Rescan local library on open</string>
     <string name="local_rescan_on_open_summary">On startup, refresh local storage and scrape new videos automatically</string>
     <string name="nova_fork_credit">Made with ❤️ by ashishexee</string>
+    <string name="external_player_choice_title">External player</string>
+    <string name="external_player_choose">Choose external player</string>
+    <string name="external_player_ask_every_time">Ask every time</string>
+    <string name="external_player_summary_default">System default / ask every time</string>
     <string name="get_info_by_ai">Get info by AI</string>
     <string name="ai_not_configured">Configure AI first in Settings → AI integration</string>
     <string name="ai_no_suggestion">AI could not suggest a title for this file — try again or search manually</string>

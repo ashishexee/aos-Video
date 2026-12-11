@@ -16,12 +16,16 @@ package com.archos.mediacenter.video.utils;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Parcelable;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 import androidx.preference.PreferenceManager;
 
@@ -48,7 +52,9 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Created by vapillon on 15/04/15.
@@ -384,6 +390,50 @@ public class PlayUtils implements IndexHelper.Listener {
         intent.putExtra(PlayerService.PLAYLIST_ID, playlistId);
 
         ExternalPlayerResultListener.ExternalPositionExtra.setAllPositionExtras(intent,resumePosition );
+
+        // Nova fork: launch the remembered (or system-default) external player
+        // directly instead of showing the Android resolver on every tap.
+        // Stock ACTION_VIEW re-asks per mime type (its "Always" default is
+        // per-type), which is slow and repetitive; a remembered component is
+        // instant and asked once. Falls back to the bare intent (resolver)
+        // when no Activity is available to show the one-time picker.
+        if (allow3rdPartyPlayer(context)) {
+            String remembered = ExternalPlayerChoice.rememberedComponent(context);
+            String systemDefault = null;
+            if (remembered == null) {
+                try {
+                    ResolveInfo def = context.getPackageManager().resolveActivity(
+                            new Intent(Intent.ACTION_VIEW).setDataAndType(dataUri, mimeType),
+                            PackageManager.MATCH_DEFAULT_ONLY);
+                    if (def != null && def.activityInfo != null) {
+                        systemDefault = new ComponentName(
+                                def.activityInfo.packageName, def.activityInfo.name).flattenToString();
+                    }
+                } catch (RuntimeException ignored) {
+                    systemDefault = null;
+                }
+            }
+            ExternalPlayerChoice.Decision decision =
+                    ExternalPlayerChoice.decide(remembered, systemDefault);
+            if (decision == ExternalPlayerChoice.Decision.SHOW_PICKER) {
+                if (context instanceof Activity && !((Activity) context).isFinishing()) {
+                    showExternalPlayerPicker((Activity) context, intent, mimeType, dataUri,
+                            video, externalPlayerWithResultStarter);
+                    return;
+                }
+                // non-activity context: fall through to the bare intent (system resolver)
+            } else {
+                String component = decision == ExternalPlayerChoice.Decision.DIRECT_REMEMBERED
+                        ? remembered : systemDefault;
+                String[] pc = ExternalPlayerChoice.parseComponent(component);
+                if (pc != null) {
+                    intent.setClassName(pc[0], pc[1]);
+                    if (decision == ExternalPlayerChoice.Decision.DIRECT_SYSTEM_DEFAULT) {
+                        saveExternalPlayerChoice(context, pc[0], pc[1]);
+                    }
+                }
+            }
+        }
         try {
             if(externalPlayerWithResultStarter==null||!allow3rdPartyPlayer(context)) {
                 if (!((Activity) context).isFinishing()) {
@@ -397,6 +447,11 @@ public class PlayUtils implements IndexHelper.Listener {
                 }
             }
         } catch (ActivityNotFoundException e) {
+            // Nova fork: remembered player uninstalled/disabled -> forget it so the
+            // next launch re-asks via the picker instead of failing every time.
+            if (intent.getComponent() != null) {
+                ExternalPlayerChoice.clear(context);
+            }
             Toast.makeText(context, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
         }
     }
@@ -448,6 +503,132 @@ public class PlayUtils implements IndexHelper.Listener {
                 }
             }
         }
+    }
+
+    private static void saveExternalPlayerChoice(Context context, String pkg, String cls) {
+        String label = pkg;
+        try {
+            PackageManager pm = context.getPackageManager();
+            CharSequence loaded = pm.getActivityInfo(new ComponentName(pkg, cls), 0).loadLabel(pm);
+            if (loaded != null && loaded.length() > 0) {
+                label = loaded.toString();
+            }
+        } catch (Exception ignored) {
+        }
+        ExternalPlayerChoice.save(context, pkg, cls, label);
+    }
+
+    /** Video players handling ACTION_VIEW for the given type, deduped by package, ourselves excluded. */
+    private static List<ResolveInfo> queryExternalPlayers(Context context, Uri data, String mimeType) {
+        PackageManager pm = context.getPackageManager();
+        Intent probe = new Intent(Intent.ACTION_VIEW);
+        probe.setDataAndType(data != null ? data : Uri.EMPTY,
+                (mimeType != null && !mimeType.isEmpty()) ? mimeType : "video/*");
+        List<ResolveInfo> all = null;
+        try {
+            all = pm.queryIntentActivities(probe, 0);
+        } catch (RuntimeException ignored) {
+        }
+        Map<String, ResolveInfo> byPackage = new LinkedHashMap<>();
+        if (all != null) {
+            for (ResolveInfo ri : all) {
+                if (ri.activityInfo == null) {
+                    continue;
+                }
+                String pkg = ri.activityInfo.packageName;
+                String cls = ri.activityInfo.name;
+                if (context.getPackageName().equals(pkg)) {
+                    continue;
+                }
+                if (cls != null && cls.contains("ResolverActivity")) {
+                    continue;
+                }
+                if (!byPackage.containsKey(pkg)) {
+                    byPackage.put(pkg, ri);
+                }
+            }
+        }
+        return new ArrayList<>(byPackage.values());
+    }
+
+    /**
+     * One-time in-app player picker: on pick, persist the choice (so it is
+     * never asked again) and launch the prepared intent with that component.
+     */
+    private void showExternalPlayerPicker(Activity activity, Intent launchIntent, String mimeType,
+                                          Uri dataUri, Video video,
+                                          ExternalPlayerWithResultStarter starter) {
+        List<ResolveInfo> players = queryExternalPlayers(activity, dataUri, mimeType);
+        if (players.isEmpty()) {
+            Toast.makeText(activity, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PackageManager pm = activity.getPackageManager();
+        CharSequence[] labels = new CharSequence[players.size()];
+        for (int i = 0; i < players.size(); i++) {
+            CharSequence label = players.get(i).loadLabel(pm);
+            labels[i] = (label != null && label.length() > 0)
+                    ? label : players.get(i).activityInfo.packageName;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.external_player_choose)
+                .setItems(labels, (dialog, which) -> {
+                    ResolveInfo ri = players.get(which);
+                    String pkg = ri.activityInfo.packageName;
+                    String cls = ri.activityInfo.name;
+                    saveExternalPlayerChoice(activity, pkg, cls);
+                    launchIntent.setClassName(pkg, cls);
+                    try {
+                        if (starter == null || !allow3rdPartyPlayer(activity)) {
+                            if (!activity.isFinishing()) {
+                                activity.startActivity(launchIntent);
+                            }
+                        } else {
+                            ExternalPlayerResultListener.getInstance().init(activity, video.getUri(), dataUri, mVideoDbInfo);
+                            if (!activity.isFinishing()) {
+                                ExternalPlayerService.startService(activity);
+                                starter.startActivityWithResultListener(launchIntent);
+                            }
+                        }
+                    } catch (ActivityNotFoundException e) {
+                        ExternalPlayerChoice.clear(activity);
+                        Toast.makeText(activity, R.string.no_application_to_open_file, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * Settings entry point: (re)pick the remembered external player, or clear
+     * it ("Ask every time" = previous stock behaviour). {@code onChanged} runs
+     * on the UI thread after the choice is stored.
+     */
+    public static void showExternalPlayerSettingsPicker(Activity activity, Runnable onChanged) {
+        List<ResolveInfo> players = queryExternalPlayers(activity, null, "video/*");
+        PackageManager pm = activity.getPackageManager();
+        List<CharSequence> labels = new ArrayList<>();
+        labels.add(activity.getString(R.string.external_player_ask_every_time));
+        for (ResolveInfo ri : players) {
+            CharSequence label = ri.loadLabel(pm);
+            labels.add((label != null && label.length() > 0)
+                    ? label : ri.activityInfo.packageName);
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.external_player_choose)
+                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
+                    if (which == 0) {
+                        ExternalPlayerChoice.clear(activity);
+                    } else {
+                        ResolveInfo ri = players.get(which - 1);
+                        saveExternalPlayerChoice(activity, ri.activityInfo.packageName, ri.activityInfo.name);
+                    }
+                    if (onChanged != null) {
+                        onChanged.run();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     static private boolean allow3rdPartyPlayer(Context context) {

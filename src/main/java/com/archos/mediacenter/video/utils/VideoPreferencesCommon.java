@@ -991,6 +991,23 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         mStreamMaxIFrameSize = (EditTextPreference) findPreference(KEY_STREAM_MAX_IFRAME_SIZE);
         mActivate3DTVSwitch = (CheckBoxPreference) findPreference(KEY_ACTIVATE_3D_SWITCH);
         mEnableCutoutModeShortEdge = (CheckBoxPreference) findPreference("enable_cutout_mode_short_edges");
+        // Nova fork: remembered external player (summary = its label, click = re-pick)
+        Preference externalPlayerPref = findPreference("external_player_choice");
+        if (externalPlayerPref != null) {
+            java.util.function.Supplier<String> extLabel = () -> {
+                String label = ExternalPlayerChoice.rememberedLabel(getContext());
+                return label != null && !label.isEmpty()
+                        ? label : getString(R.string.external_player_summary_default);
+            };
+            externalPlayerPref.setSummary(extLabel.get());
+            externalPlayerPref.setOnPreferenceClickListener(preference -> {
+                if (getActivity() != null) {
+                    PlayUtils.showExternalPlayerSettingsPicker(getActivity(),
+                            () -> externalPlayerPref.setSummary(extLabel.get()));
+                }
+                return true;
+            });
+        }
         mEnableCutBothSidesX = (CheckBoxPreference) findPreference("enable_cutout_both_sidesx");
         boolean isTv = ArchosFeatures.isAndroidTV(getActivity());
         Preference refreshRate = findPreference(KEY_ACTIVATE_REFRESHRATE_SWITCH);

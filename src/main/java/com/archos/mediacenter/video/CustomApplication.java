@@ -75,6 +75,7 @@ import com.archos.mediacenter.video.utils.OpenSubtitlesApiHelper;
 import com.archos.mediacenter.video.utils.TrustingOkHttp3Downloader;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
 import com.archos.medialib.LibAvos;
+import com.archos.mediaprovider.video.LocalLibraryRescan;
 import com.archos.mediaprovider.video.NetworkAutoRefresh;
 import com.archos.mediaprovider.video.VideoStoreImportReceiver;
 import com.archos.mediascraper.MediaScraper;
@@ -1009,6 +1010,8 @@ public class CustomApplication extends Application implements DefaultLifecycleOb
 
         // NetworkAutoRefresh.init requires main thread (LifecycleRegistry.addObserver)
         NetworkAutoRefresh.init(this);
+        // Nova fork: rescan local library on every foreground (default on, see LocalLibraryRescan)
+        LocalLibraryRescan.init(this);
 
         // Defer heavy initialization to a background thread to speed up cold start
         final Context appContext = mContext;

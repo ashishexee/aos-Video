@@ -52,7 +52,7 @@ import com.archos.mediacenter.video.utils.ThemeManager;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
 import com.archos.mediacenter.video.utils.WebUtils;
 import com.archos.environment.NetworkState;
-import com.archos.mediaprovider.video.NetworkAutoRefresh;
+import com.archos.mediaprovider.video.LocalLibraryRescan;
 
 import java.beans.PropertyChangeListener;
 import java.io.File;
@@ -362,7 +362,8 @@ abstract public class BrowserCategory extends ListFragment {
                     ((MainActivity) getActivity()).startPreference();
                 setSelection(mSelectedItemId); //restore selection
             } else if (item.text == R.string.rescan){
-                NetworkAutoRefresh.forceRescan(getActivity());
+                // Nova fork: drawer rescan runs local import + scrape chain (incl. network refresh)
+                LocalLibraryRescan.rescanNow(getActivity());
                 setSelection(mSelectedItemId); //restore selection
             } else if (item.text == R.string.help_faq){
                 WebUtils.openWebLink(getActivity(),getString(R.string.faq_url));

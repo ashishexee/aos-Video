@@ -74,7 +74,7 @@ import com.archos.mediacenter.video.browser.loader.NonScrapedVideosCountLoader;
 import com.archos.mediacenter.video.browser.loader.VideoLoader;
 import com.archos.mediacenter.video.browser.loader.WatchingUpNextLoader;
 import com.archos.mediaprovider.video.LoaderUtils;
-import com.archos.mediaprovider.video.NetworkAutoRefresh;
+import com.archos.mediaprovider.video.LocalLibraryRescan;
 import com.archos.mediacenter.video.leanback.adapter.object.Box;
 import com.archos.mediacenter.video.leanback.adapter.object.EmptyView;
 import com.archos.mediacenter.video.leanback.adapter.object.Icon;
@@ -1875,7 +1875,8 @@ public class MainFragment extends BrowseSupportFragment implements LoaderManager
                             throw new IllegalStateException("Sorry developer, this ugly code can work with a MainActivityLeanback only for now!");
                         break;
                     case RESCAN:
-                        NetworkAutoRefresh.forceRescan(vActivity);
+                        // Nova fork: drawer rescan runs local import + scrape chain (incl. network refresh)
+                        LocalLibraryRescan.rescanNow(vActivity);
                         break;
                     case PRIVATE_MODE:
                         if (!PrivateMode.isActive() && PrivateMode.canShowDialog(vActivity))

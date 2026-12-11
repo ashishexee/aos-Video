@@ -48,6 +48,7 @@ import com.archos.mediacenter.video.CustomApplication;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.info.VideoInfoActivity;
 import com.archos.mediacenter.video.player.PrivateMode;
+import com.archos.mediacenter.video.utils.NovaForkFlags;
 import com.archos.mediacenter.video.utils.ThemeManager;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
 import com.archos.mediacenter.video.utils.WebUtils;
@@ -541,7 +542,11 @@ abstract public class BrowserCategory extends ListFragment {
             }
         }
 
-        if (isConnected){
+        // Nova fork: in local-only mode (default) the shared-folders, media-server,
+        // network-shortcut and cloud/provider entries below are hidden.
+        final boolean hideNetworkCloud = NovaForkFlags.localOnly(getActivity());
+
+        if (isConnected && !hideNetworkCloud){
             ItemData itemData = new ItemData();
             itemData.icon = R.drawable.category_common_network;
             itemData.text = R.string.network_shared_folders;
@@ -549,14 +554,14 @@ abstract public class BrowserCategory extends ListFragment {
             mCategoryList.add(itemData);
         }
 
-        if (isConnected){
+        if (isConnected && !hideNetworkCloud){
             ItemData itemData = new ItemData();
             itemData.icon = R.drawable.category_common_network;
             itemData.text = R.string.network_media_servers;
             itemData.id = ITEM_ID_UPNP;
             mCategoryList.add(itemData);
         }
-        if ( NetworkState.isNetworkConnected(getActivity())){
+        if ( NetworkState.isNetworkConnected(getActivity()) && !hideNetworkCloud){
             ItemData itemData = new ItemData();
             itemData.icon = R.drawable.category_network_shortcut;
             itemData.text = R.string.network_shortcuts;
@@ -566,11 +571,13 @@ abstract public class BrowserCategory extends ListFragment {
         // one could argue that "cloud" should be made available only if connected
         // but offline capability is present in drive and provider is more generic
         // than cloud in reality. Perhaps think of better name
-        ItemData itemData = new ItemData();
-        itemData.icon = R.drawable.cloud_24px;
-        itemData.text = R.string.provider_folders;
-        itemData.id = ITEM_ID_PROVIDER;
-        mCategoryList.add(itemData);
+        if (!hideNetworkCloud) {
+            ItemData itemData = new ItemData();
+            itemData.icon = R.drawable.cloud_24px;
+            itemData.text = R.string.provider_folders;
+            itemData.id = ITEM_ID_PROVIDER;
+            mCategoryList.add(itemData);
+        }
         addLastItems();
         mCategoryAdapter.notifyDataSetChanged();
         // Set the selection when rotating.

@@ -881,6 +881,12 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         resetPassthroughPref(mSharedPreferences);
         migrateDolbyVisionPreference(mSharedPreferences);
 
+        // Nova fork: hide the network-shares settings screen in local-only mode.
+        Preference netshareScreen = findPreference(KEY_NETSHARE_CATEGORY);
+        if (netshareScreen != null) {
+            netshareScreen.setVisible(!NovaForkFlags.localOnly(getContext()));
+        }
+
         mVersionPreference = findPreference("preferences_version");
         if (mVersionPreference != null) {
             mVersionPreference.setTitle(mSharedPreferences.getString("nova_version", "@string/APP_INFO"));

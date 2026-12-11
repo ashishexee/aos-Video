@@ -38,6 +38,8 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -55,6 +57,8 @@ import androidx.preference.PreferenceManager;
 import androidx.preference.PreferenceScreen;
 
 import com.archos.environment.ArchosFeatures;
+import com.archos.mediascraper.ai.AiScraperSettings;
+import com.archos.mediascraper.ai.AiTitleNormalizer;
 import com.archos.environment.ArchosUtils;
 import com.archos.filecorelibrary.ExtStorageManager;
 import com.archos.filecorelibrary.jcifs.JcifsUtils;
@@ -262,6 +266,9 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
     private static final String KEY_RESCAN_STORAGE = "rescan_storage" ;
     private static final String KEY_DISPLAY_ALL_FILE = "preference_display_all_files" ;
     public static final String KEY_SCRAPER_CATEGORY = "scraper_category";
+    // Nova fork: AI integration category (keys for the values live in AiScraperSettings)
+    public static final String KEY_AI_CATEGORY = "ai_category";
+    public static final String KEY_AI_TEST_CONNECTION = "ai_test_connection";
 
     private SharedPreferences mSharedPreferences = null;
     private String mRootKey = null;
@@ -859,6 +866,8 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
             setupNetSharePreferences();
         } else if (KEY_SCRAPER_CATEGORY.equals(rootKey)) {
             setupScraperPreferences();
+        } else if (KEY_AI_CATEGORY.equals(rootKey)) {
+            setupAiPreferences();
         } else if (KEY_STORAGE_CATEGORY.equals(rootKey)) {
             setupStoragePreferences();
         } else if (KEY_TORRENT_CATEGORY.equals(rootKey)) {
@@ -1662,6 +1671,72 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                 return true;
             });
         }
+    }
+
+    // Nova fork: AI integration (OpenAI-compatible) settings wiring.
+    // The preferences themselves are declared in preferences_video.xml and
+    // persisted under the AiScraperSettings keys; this only adds masking,
+    // the numeric timeout and the test-connection action.
+    private void setupAiPreferences() {
+        EditTextPreference apiKeyPref = (EditTextPreference) findPreference(AiScraperSettings.PREF_AI_API_KEY);
+        if (apiKeyPref != null) {
+            apiKeyPref.setOnBindEditTextListener(editText -> {
+                editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                editText.setTransformationMethod(PasswordTransformationMethod.getInstance());
+            });
+            // Summary shows only the last 4 chars — never the full key on screen.
+            apiKeyPref.setSummaryProvider(pref -> {
+                String key = pref.getSharedPreferences().getString(
+                        AiScraperSettings.PREF_AI_API_KEY, "");
+                if (key == null || key.isEmpty()) {
+                    return getString(R.string.ai_api_key_not_set);
+                }
+                return "••••" + (key.length() >= 4 ? key.substring(key.length() - 4) : "");
+            });
+        }
+
+        EditTextPreference timeoutPref = (EditTextPreference) findPreference(AiScraperSettings.PREF_AI_TIMEOUT_SEC);
+        if (timeoutPref != null) {
+            timeoutPref.setOnBindEditTextListener(editText ->
+                    editText.setInputType(InputType.TYPE_CLASS_NUMBER));
+            // Persist as int (AiScraperSettings reads getInt); reject non-numbers.
+            timeoutPref.setOnPreferenceChangeListener((pref, newValue) -> {
+                try {
+                    int value = Integer.parseInt(newValue.toString().trim());
+                    mSharedPreferences.edit()
+                            .putInt(AiScraperSettings.PREF_AI_TIMEOUT_SEC, value).apply();
+                } catch (NumberFormatException ignored) {
+                    // keep the previously stored value
+                }
+                return false;
+            });
+        }
+
+        Preference testConnectionPref = findPreference(KEY_AI_TEST_CONNECTION);
+        if (testConnectionPref != null) {
+            testConnectionPref.setOnPreferenceClickListener(preference -> {
+                testAiConnection(testConnectionPref);
+                return true;
+            });
+        }
+    }
+
+    private void testAiConnection(Preference pref) {
+        pref.setEnabled(false);
+        AiScraperSettings settings = AiScraperSettings.read(mSharedPreferences);
+        new Thread(() -> {
+            boolean ok = AiTitleNormalizer.ping(settings, AiTitleNormalizer.httpUrlConnectionClient());
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> {
+                    pref.setEnabled(true);
+                    if (getActivity() != null) {
+                        Toast.makeText(getActivity(),
+                                ok ? R.string.ai_test_success : R.string.ai_test_failed,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "nova-ai-ping").start();
     }
 
     private void setupStoragePreferences() {

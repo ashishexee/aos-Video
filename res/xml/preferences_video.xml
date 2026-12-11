@@ -665,6 +665,54 @@
             app:iconSpaceReserved="false"/>
     </PreferenceScreen>
 
+    <!-- Nova fork: AI title fallback (OpenAI-compatible) -->
+    <PreferenceScreen
+        android:key="ai_category"
+        android:title="@string/preferences_category_ai"
+        app:iconSpaceReserved="false">
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="ai_enabled"
+            android:summary="@string/ai_enabled_summary"
+            android:title="@string/ai_enabled_title"
+            app:iconSpaceReserved="false"/>
+        <EditTextPreference
+            android:dependency="ai_enabled"
+            android:key="ai_base_url"
+            android:summary="@string/ai_base_url_summary"
+            android:title="@string/ai_base_url_title"
+            app:iconSpaceReserved="false"/>
+        <EditTextPreference
+            android:dependency="ai_enabled"
+            android:key="ai_api_key"
+            android:title="@string/ai_api_key_title"
+            app:iconSpaceReserved="false"/>
+        <EditTextPreference
+            android:dependency="ai_enabled"
+            android:key="ai_model"
+            android:summary="@string/ai_model_summary"
+            android:title="@string/ai_model_title"
+            app:iconSpaceReserved="false"/>
+        <EditTextPreference
+            android:dependency="ai_enabled"
+            android:key="ai_extra_headers"
+            android:summary="@string/ai_extra_headers_summary"
+            android:title="@string/ai_extra_headers_title"
+            app:iconSpaceReserved="false"/>
+        <EditTextPreference
+            android:dependency="ai_enabled"
+            android:key="ai_timeout_sec"
+            android:summary="@string/ai_timeout_title"
+            android:title="@string/ai_timeout_title"
+            app:iconSpaceReserved="false"/>
+        <Preference
+            android:dependency="ai_enabled"
+            android:key="ai_test_connection"
+            android:summary="@string/ai_test_connection_summary"
+            android:title="@string/ai_test_connection_title"
+            app:iconSpaceReserved="false"/>
+    </PreferenceScreen>
+
     <PreferenceScreen
         android:key="storage_category"
         android:title="@string/storage"
@@ -673,6 +721,12 @@
             android:title="@string/rescan_storage"
             android:summary="@string/rescan_storage_summary"
             android:key="rescan_storage"
+            app:iconSpaceReserved="false"/>
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="local_rescan_on_open"
+            android:summary="@string/local_rescan_on_open_summary"
+            android:title="@string/local_rescan_on_open_title"
             app:iconSpaceReserved="false"/>
         <CheckBoxPreference
             android:defaultValue="false"

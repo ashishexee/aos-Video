@@ -620,6 +620,26 @@
 
     <string name="enable_auto_scrap">Automatically get info for new videos</string>
 
+    <!-- Nova fork: AI title fallback + rescan on open -->
+    <string name="preferences_category_ai">AI integration</string>
+    <string name="ai_enabled_title">Enable AI title fallback</string>
+    <string name="ai_enabled_summary">When deterministic parsing fails, ask AI to normalize the filename before the TMDB search</string>
+    <string name="ai_base_url_title">Base URL</string>
+    <string name="ai_base_url_summary">OpenAI-compatible API base URL (e.g. https://api.openai.com/v1)</string>
+    <string name="ai_api_key_title">API key</string>
+    <string name="ai_api_key_not_set">Not set</string>
+    <string name="ai_model_title">Model</string>
+    <string name="ai_model_summary">Chat model name (e.g. gpt-4o-mini)</string>
+    <string name="ai_extra_headers_title">Extra headers</string>
+    <string name="ai_extra_headers_summary">One Key: Value per line (optional)</string>
+    <string name="ai_timeout_title">Timeout (seconds)</string>
+    <string name="ai_test_connection_title">Test connection</string>
+    <string name="ai_test_connection_summary">Send a tiny request to verify URL, key and model</string>
+    <string name="ai_test_success">AI connection OK</string>
+    <string name="ai_test_failed">AI connection failed — check URL, key and model</string>
+    <string name="local_rescan_on_open_title">Rescan local library on open</string>
+    <string name="local_rescan_on_open_summary">On startup, refresh local storage and scrape new videos automatically</string>
+
     <string name="enable_scrape_from_db_title">Use already scraped Information</string>
     <string name="enable_scrape_from_db_summary">If a duplicate Video is found, use already scraped information. Turn off to make your initial scrape faster!</string>
 

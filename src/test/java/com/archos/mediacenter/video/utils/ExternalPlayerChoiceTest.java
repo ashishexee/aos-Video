@@ -36,6 +36,16 @@ public class ExternalPlayerChoiceTest {
     }
 
     @Test
+    public void instantLaunchOnlyForLocalRexPlayback() {
+        assertTrue(ExternalPlayerChoice.shouldLaunchInstantly(true, true));
+        // remote files keep the legacy async subtitle/DB path
+        org.junit.Assert.assertFalse(ExternalPlayerChoice.shouldLaunchInstantly(true, false));
+        // internal player path is never delayed by the instant branch
+        org.junit.Assert.assertFalse(ExternalPlayerChoice.shouldLaunchInstantly(false, true));
+        org.junit.Assert.assertFalse(ExternalPlayerChoice.shouldLaunchInstantly(false, false));
+    }
+
+    @Test
     public void rexConstantsPointAtStableRelease() {
         assertEquals("xyz.mpv.rex", ExternalPlayerChoice.REX_PACKAGE);
         assertEquals("xyz.mpv.rex.ui.player.PlayerActivity", ExternalPlayerChoice.REX_PLAYER_CLASS);

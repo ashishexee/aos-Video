@@ -50,4 +50,15 @@ public final class ExternalPlayerChoice {
     public static LaunchTarget decideLaunch(boolean externalAllowed, boolean rexInstalled) {
         return (externalAllowed && rexInstalled) ? LaunchTarget.REX : LaunchTarget.INTERNAL;
     }
+
+    /**
+     * Instant-launch fast path: local files played in REX skip the async
+     * subtitle-prefetch and DB-resume gates entirely (REX/mpv ignores the
+     * VLC/MX resume extras the DB lookup exists for, and local subtitles are
+     * passed synchronously or auto-loaded by mpv from the same folder).
+     * Remote files keep the legacy async path.
+     */
+    public static boolean shouldLaunchInstantly(boolean useRex, boolean localFile) {
+        return useRex && localFile;
+    }
 }

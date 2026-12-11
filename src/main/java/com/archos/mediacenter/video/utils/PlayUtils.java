@@ -66,6 +66,8 @@ public class PlayUtils implements IndexHelper.Listener {
     private boolean mLegacyPlayer;
     private ExternalPlayerWithResultStarter mExternalPlayerWithResultStarter;
     private int mResumePosition;
+    // Nova fork: computed once per launch in startPlayer (REX target decision)
+    private boolean mUseRex = false;
     private Context mContext;
     private long mPlaylistId;
     private Video mVideo;
@@ -174,7 +176,18 @@ public class PlayUtils implements IndexHelper.Listener {
         mExternalPlayerWithResultStarter = externalPlayerWithResultStarter;
         mResumePosition = resumePosition;
         mPlaylistId = playlistId;
-        if (useRexPlayer(context)) {
+        mUseRex = useRexPlayer(context);
+        boolean instantRex = ExternalPlayerChoice.shouldLaunchInstantly(mUseRex,
+                video.getFileUri() != null && FileUtils.isLocal(video.getFileUri()));
+        if (instantRex) {
+            // Nova fork instant REX launch (local files): synchronous local subtitle
+            // list, no network prefetch callback, no DB resume gate (REX/mpv ignores
+            // the VLC/MX position extras that lookup exists for), no per-subtitle
+            // HTTP servers (FileProvider URIs instead, see onResumeReady).
+            listOfSubtitles = SubtitleManager.getListOfLocalSubs();
+            if (log.isDebugEnabled()) log.debug("startPlayer: instant REX launch (local)");
+            onResumeReady(context, mVideo, mimeType, resume, legacyPlayer, resumePosition, externalPlayerWithResultStarter, playlistId);
+        } else if (mUseRex) {
             // prepare subs only for external player to provide list to 3rd party player
             // subs are fetched in /storage/emulated/0/Android/data/org.courville.nova/cache/subtitles/ during preFetchHTTPSubtitlesAndPrepareUpnpSubs
             if (log.isDebugEnabled()) log.debug("startPlayer: prepareSubs");
@@ -280,12 +293,13 @@ public class PlayUtils implements IndexHelper.Listener {
         mExternalPlayerWithResultStarter = null;
         mResumePosition = -1;
         mPlaylistId = -1;
+        mUseRex = false;
     }
 
     private void onResumeReady(Context context, Video video, final String mimeType, int resume, boolean legacyPlayer, int resumePosition, ExternalPlayerWithResultStarter externalPlayerWithResultStarter, long playlistId){
         // Nova fork: REX when external playback is on and REX is installed,
         // otherwise the built-in Nova player (see ExternalPlayerChoice).
-        final boolean useRex = useRexPlayer(context);
+        final boolean useRex = mUseRex;
         Intent intent = new Intent(Intent.ACTION_VIEW);
         Uri dataUri = video.getUri();
         Uri fileUri = null;
@@ -322,6 +336,10 @@ public class PlayUtils implements IndexHelper.Listener {
             // add support for 3rd party player subs both for local and remote
             // for vlc https://wiki.videolan.org/Android_Player_Intents/ subtitles_location path
             // for mxplayer/justplayer http://mx.j2inter.com/api subs android.net.Uri[], subs.name String[], subs.filename String[]
+            // Nova fork instant path: local subs via FileProvider URIs (no
+            // per-subtitle StreamOverHttp server spawn on the launch path).
+            boolean instantSubs = ExternalPlayerChoice.shouldLaunchInstantly(useRex,
+                    video.getFileUri() != null && FileUtils.isLocal(video.getFileUri()));
             boolean subFound = false;
             String subPath;
             File subFile;
@@ -330,7 +348,7 @@ public class PlayUtils implements IndexHelper.Listener {
             List<Uri> MxSubPaths = new ArrayList<>();
             List<String> MxSubNameList = new ArrayList<>();
             List<String> MxSubFileList = new ArrayList<>();
-            Uri subUri;
+            Uri subUri = null;
             if (listOfSubtitles != null) {
                 if (log.isDebugEnabled()) log.debug("onResumeReady: listOfSubtitles {}", Arrays.toString(listOfSubtitles.toArray()));
             } else {
@@ -344,7 +362,7 @@ public class PlayUtils implements IndexHelper.Listener {
                     MxSubFileList.add(subPath);
                     subLanguage = SubtitleManager.getSubLanguageFromSubPathAndVideoPath(context, subPath, video.getFriendlyPath());
                     MxSubNameList.add(subLanguage);
-                    if (EXTERNAL_PLAYER_HTTP_SUBS) {
+                    if (EXTERNAL_PLAYER_HTTP_SUBS && !instantSubs) {
                         subUri = Uri.parse(subPath); // these files are in local nova cache not accessible from 3rd party players
                         try {
                             StreamOverHttp stream = new StreamOverHttp(subUri, mimeType);
@@ -359,10 +377,16 @@ public class PlayUtils implements IndexHelper.Listener {
                             log.error("onResumeReady: failed to start {}{}", subUri, e);
                         }
                     } else {
-                        // TODO FIXME passing file to 3rd party player is not working
+                        // Nova fork instant path: FileProvider URI (roots cover
+                        // /storage + cache subtitles); skip files outside roots
+                        // instead of crashing the launch.
                         subFile = new File(subPath);
-                        subUri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", subFile);
-                        MxSubPaths.add(subUri);
+                        try {
+                            subUri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", subFile);
+                            MxSubPaths.add(subUri);
+                        } catch (IllegalArgumentException e) {
+                            log.error("onResumeReady: subtitle outside provider roots, skipping {}", subPath);
+                        }
                     }
                     if (log.isDebugEnabled()) log.debug("onResumeReady: subPath {} -> subUri {}-> subLanguage {}", subPath, subUri, subLanguage);
                     n++;

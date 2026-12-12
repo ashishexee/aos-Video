@@ -21,6 +21,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.MediaStore;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -61,8 +62,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Created by vapillon on 21/05/15.
@@ -87,6 +90,65 @@ public class Delete {
     private long currentVideoFileToDeleteSize;
 
     private Integer counter = 0; // only for video files not for associated files
+
+    // Nova fork (fast multi-delete): per-operation memoization. getAssociatedFiles
+    // used to re-scan the whole season + show in the DB for EVERY episode, so
+    // deleting a season paid that cost per file. Decisions are computed from the
+    // pre-delete snapshot (all associated files are resolved before any deletion
+    // in a batch), so caching within one Delete operation is exact.
+    private final Map<String, Boolean> mSeasonExportCache = new HashMap<>();
+    private final Map<Long, Boolean> mShowExportCache = new HashMap<>();
+
+    /** Pure decision (unit-tested): season artwork goes only if this is the sole episode (or none listed). */
+    static boolean isOnlyEpisode(List<Uri> episodeUris, Uri target) {
+        if (episodeUris == null || episodeUris.isEmpty()) {
+            return true;
+        }
+        for (Uri u : episodeUris) {
+            if (!u.equals(target)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Pure decision (unit-tested): show artwork goes only if this is the sole season (or none listed). */
+    static boolean isOnlySeason(List<Integer> seasonNumbers, int targetSeason) {
+        if (seasonNumbers == null || seasonNumbers.isEmpty()) {
+            return true;
+        }
+        for (Integer s : seasonNumbers) {
+            if (s == null || s != targetSeason) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Pure helper (unit-tested): MediaStore DATA IN-selection for a batch delete. */
+    static String inSelection(int count) {
+        StringBuilder sb = new StringBuilder("_data IN (");
+        for (int i = 0; i < count; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('?');
+        }
+        return sb.append(')').toString();
+    }
+
+    /** Pure helper (unit-tested): split paths into resolver-sized argument chunks. */
+    static List<String[]> chunkArgs(List<String> paths, int chunkSize) {
+        List<String[]> chunks = new ArrayList<>();
+        if (paths == null) {
+            return chunks;
+        }
+        for (int i = 0; i < paths.size(); i += chunkSize) {
+            int end = Math.min(paths.size(), i + chunkSize);
+            chunks.add(paths.subList(i, end).toArray(new String[0]));
+        }
+        return chunks;
+    }
 
     public long getCurrentVideoFileToDeleteSize() {
         return currentVideoFileToDeleteSize;
@@ -417,6 +479,12 @@ public class Delete {
                 if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: counter {}", counter);
                 // Delete found associated files
                 for (Uri uri : associatedFiles) {
+                    // Nova fork: most associated candidates (nfo/poster variants) do not
+                    // exist; skip the DB delete dance for missing local files.
+                    if ("file".equals(uri.getScheme()) && uri.getPath() != null
+                            && !new File(uri.getPath()).exists()) {
+                        continue;
+                    }
                     LocalStorageFileEditor editor = new LocalStorageFileEditor(uri, context);
                     // delete feedback provided through boolean or exception handling
                     try {
@@ -430,10 +498,10 @@ public class Delete {
 
                 List<Uri> contentUrisToDelete = new ArrayList<>();
                 Uri contentUri;
+                // Nova fork: delete all MediaStore rows for the batch in chunked
+                // resolver calls instead of one delete per file.
+                deleteFromDatabaseBatch(context, fileUris);
                 for (Uri uri : fileUris) { // handle the video files separately
-                    // start with deleting all the files from dataBase
-                    LocalStorageFileEditor editor = new LocalStorageFileEditor(uri, context);
-                    editor.deleteFromDatabase(uri);
                     contentUri = FileUtilsQ.getContentUri(uri);
                     if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: video to be batch processed: {} -> contentUri {}", uri, contentUri);
                     // if contentUri is null file has already been deleted before...
@@ -522,12 +590,99 @@ public class Delete {
         return currentSize;
     }
 
+    private boolean shouldDeleteSeasonExportedFiles(EpisodeTags tags, Uri fileUri) {
+        String key = tags.getShowId() + "_" + tags.getSeason();
+        Boolean cached = mSeasonExportCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean shouldDelete = true;
+        EpisodesLoader episodesLoader = new EpisodesLoader(ArchosUtils.getGlobalContext(), tags.getShowId(), tags.getSeason(), false);
+        Cursor cursor2 = episodesLoader.loadInBackground();
+        if (cursor2 != null && cursor2.getCount() > 0) {
+            List<Uri> episodeUris = new ArrayList<>();
+            VideoCursorMapper videoCursorMapper2 = new VideoCursorMapper();
+            videoCursorMapper2.bindColumns(cursor2);
+            cursor2.moveToFirst();
+            do {
+                Episode episode2 = (Episode) videoCursorMapper2.bind(cursor2);
+                episodeUris.add(Uri.parse(episode2.getFilePath()));
+            } while (cursor2.moveToNext());
+            shouldDelete = isOnlyEpisode(episodeUris, fileUri);
+        }
+        if (cursor2 != null) {
+            cursor2.close();
+        }
+        mSeasonExportCache.put(key, shouldDelete);
+        return shouldDelete;
+    }
+
+    private boolean shouldDeleteShowExportedFiles(EpisodeTags tags) {
+        Boolean cached = mShowExportCache.get(tags.getShowId());
+        if (cached != null) {
+            return cached;
+        }
+        boolean shouldDelete = true;
+        SeasonsLoader seasonLoader = new SeasonsLoader(ArchosUtils.getGlobalContext(), tags.getShowId());
+        Cursor cursor3 = seasonLoader.loadInBackground();
+        if (cursor3 != null && cursor3.getCount() > 0) {
+            List<Integer> seasons = new ArrayList<>();
+            SeasonCursorMapper seasonCursorMapper2 = new SeasonCursorMapper();
+            seasonCursorMapper2.bindColumns(cursor3);
+            cursor3.moveToFirst();
+            do {
+                Season season = (Season) seasonCursorMapper2.bind(cursor3);
+                seasons.add(season.getSeasonNumber());
+            } while (cursor3.moveToNext());
+            shouldDelete = isOnlySeason(seasons, tags.getSeason());
+        }
+        if (cursor3 != null) {
+            cursor3.close();
+        }
+        mShowExportCache.put(tags.getShowId(), shouldDelete);
+        return shouldDelete;
+    }
+
+    /**
+     * Nova fork: one chunked MediaStore row delete for the whole batch instead
+     * of one resolver delete per file (falls back per-file on batch failure).
+     */
+    private static void deleteFromDatabaseBatch(Context context, List<Uri> fileUris) {
+        if (context == null || fileUris == null || fileUris.isEmpty()) {
+            return;
+        }
+        List<String> paths = new ArrayList<>(fileUris.size());
+        for (Uri uri : fileUris) {
+            if (uri != null && uri.getPath() != null) {
+                paths.add(uri.getPath());
+            }
+        }
+        if (paths.isEmpty()) {
+            return;
+        }
+        Uri extUri = MediaStore.Files.getContentUri("external");
+        for (String[] args : chunkArgs(paths, 100)) {
+            try {
+                context.getContentResolver().delete(extUri, inSelection(args.length), args);
+            } catch (Exception e) {
+                log.error("deleteFromDatabaseBatch: batch delete failed, falling back per-file", e);
+                for (String p : args) {
+                    try {
+                        context.getContentResolver().delete(extUri,
+                                MediaStore.MediaColumns.DATA + "=?", new String[]{p});
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Get all the files that are in the same directory and starting with the same name
      * @param fileUri
      * @return
      */
-    private static List<Uri> getAssociatedFiles(Uri fileUri) {
+    private List<Uri> getAssociatedFiles(Uri fileUri) {
         // TODO if fileUri is a folder do not provide associatedFiles?
         List<Uri> result = new LinkedList<>();
 
@@ -572,49 +727,14 @@ public class Delete {
 
                 EpisodeTags tags = (EpisodeTags) video.getFullScraperTags(ArchosUtils.getGlobalContext());
                 if (tags != null) {
-                    EpisodesLoader episodesLoader = new EpisodesLoader(ArchosUtils.getGlobalContext(), tags.getShowId(), tags.getSeason(), false);
-                    boolean shouldDeleteSeasonExportedFiles = true;
-                    Cursor cursor2 = episodesLoader.loadInBackground();
-                    if (cursor2 != null && cursor2.getCount() > 0) {
-                        cursor2.moveToFirst();
-                        VideoCursorMapper videoCursorMapper2 = new VideoCursorMapper();
-                        videoCursorMapper2.bindColumns(cursor2);
-                        do {
-                            Episode episode2 = (Episode) videoCursorMapper2.bind(cursor2);
-                            if (!Uri.parse(episode2.getFilePath()).equals(fileUri)) {
-                                shouldDeleteSeasonExportedFiles = false;
-                                break;
-                            }
-                        } while (cursor2.moveToNext());
-                        cursor2.close();
-                    }
-                    if (shouldDeleteSeasonExportedFiles) {
-                        //add nfo/jpg files to delete
-
-                        SeasonsLoader seasonLoader = new SeasonsLoader(ArchosUtils.getGlobalContext(), tags.getShowId());
-                        boolean shouldDeleteShowExportedFiles = true;
-                        Cursor cursor3 = seasonLoader.loadInBackground();
-
-                        if (cursor3 != null && cursor3.getCount() > 0) {
-
-                            SeasonCursorMapper seasonCursorMapper2 = new SeasonCursorMapper();
-                            seasonCursorMapper2.bindColumns(cursor3);
-                            cursor3.moveToFirst();
-                            do {
-                                Season season = (Season) seasonCursorMapper2.bind(cursor3);
-                                if (season.getSeasonNumber() != tags.getSeason()) {
-                                    shouldDeleteShowExportedFiles = false;
-                                    break;
-                                }
-                            } while (cursor3.moveToNext());
-                            cursor3.close();
-                        }
+                    // Nova fork: season/show decisions memoized per operation (see fields above).
+                    if (shouldDeleteSeasonExportedFiles(tags, fileUri)) {
                         //add season poster file
                         String formatedName = parentUri + NfoParser.getCustomSeasonPosterName(tags.getShowTitle(), tags.getSeason());
                         if (formatedName != null)
                             result.add(Uri.parse(formatedName));
 
-                        if (shouldDeleteShowExportedFiles) {
+                        if (shouldDeleteShowExportedFiles(tags)) {
 
                             //add show files
                             formatedName = NfoParser.getCustomShowNfoName(tags.getShowTitle());

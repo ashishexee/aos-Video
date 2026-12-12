@@ -16,6 +16,7 @@ package com.archos.mediacenter.video.browser;
 
 import static com.archos.filecorelibrary.FileUtils.isLocal;
 
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
@@ -63,9 +64,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Created by vapillon on 21/05/15.
@@ -465,63 +468,184 @@ public class Delete {
         }
     }
 
+    /** Existing per-episode associated files only (fanart/poster/nfo candidates that exist). */
+    private static List<Uri> getExistingPerEpisodeFiles(Uri fileUri) {
+        List<Uri> result = new ArrayList<>();
+        final Uri parentUri = FileUtils.getParentUrl(fileUri);
+        if (parentUri == null) {
+            return result;
+        }
+        final String filenameWithoutExtension = FileUtils.getFileNameWithoutExtension(fileUri);
+        if (filenameWithoutExtension == null || filenameWithoutExtension.isEmpty()) {
+            return result;
+        }
+        final String[] extensionsToClean = new String[]{
+                "-fanart.archos.jpg",
+                "-poster.archos.jpg",
+                ".archos.nfo"
+        };
+        for (String extension : extensionsToClean) {
+            Uri uri = FileUtils.relocateNfoAppPublicDirForNfoJpgFiles(
+                    Uri.parse(parentUri.toString() + filenameWithoutExtension + extension));
+            if (uri != null && uri.getPath() != null && new File(uri.getPath()).exists()) {
+                result.add(uri);
+            }
+        }
+        return result;
+    }
+
+    private static List<Uri> getExistingSubtitleUris(Uri videoUri) {
+        List<Uri> result = new ArrayList<>();
+        try {
+            for (MetaFile2 sub : SubtitleManager.getSubtitleList(videoUri)) {
+                if (sub != null && sub.getUri() != null) {
+                    result.add(sub.getUri());
+                }
+            }
+        } catch (Exception e) {
+            log.error("getExistingSubtitleUris: failed for {}", videoUri, e);
+        }
+        return result;
+    }
+
+    private static void directDeleteQuiet(Context context, Uri uri) {
+        try {
+            new LocalStorageFileEditor(uri, context).deleteFileAndDatabase(context);
+        } catch (Exception e) {
+            log.error("directDeleteQuiet: failed to delete {}", uri, e);
+        }
+    }
+
+    /** Batch-resolve MediaStore content URIs by DATA path (one chunked query instead of one per file). */
+    private static Map<String, Uri> resolveContentUrisBatch(Context context, List<Uri> fileUris) {
+        Map<String, Uri> result = new HashMap<>();
+        if (context == null || fileUris == null || fileUris.isEmpty()) {
+            return result;
+        }
+        List<String> paths = new ArrayList<>();
+        for (Uri u : fileUris) {
+            if (u != null && u.getPath() != null && !paths.contains(u.getPath())) {
+                paths.add(u.getPath());
+            }
+        }
+        if (paths.isEmpty()) {
+            return result;
+        }
+        Uri base = MediaStore.Files.getContentUri("external");
+        for (String[] args : chunkArgs(paths, 100)) {
+            Cursor c = null;
+            try {
+                c = context.getContentResolver().query(base,
+                        new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA},
+                        inSelection(args.length), args, null);
+                if (c != null) {
+                    int idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
+                    int dataIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA);
+                    while (c.moveToNext()) {
+                        result.put(c.getString(dataIdx),
+                                ContentUris.withAppendedId(base, c.getLong(idIdx)));
+                    }
+                }
+            } catch (Exception e) {
+                log.error("resolveContentUrisBatch: batch query failed, falling back per-file", e);
+                for (String p : args) {
+                    Uri cu = FileUtilsQ.getContentUri(Uri.parse("file://" + p));
+                    if (cu != null) {
+                        result.put(p, cu);
+                    }
+                }
+            } finally {
+                if (c != null) {
+                    c.close();
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Deferred cleanup: season/show shared artwork (memoized scans), after the system dialog launched. */
+    private void deleteSeasonShowArtwork(Context context, List<Uri> fileUris, Set<String> includedPaths) {
+        Set<String> done = new HashSet<>(includedPaths);
+        for (Uri uri : fileUris) {
+            for (Uri assoc : getAssociatedFiles(uri)) {
+                String p = assoc.getPath();
+                if (p == null || !done.add(p)) {
+                    continue;
+                }
+                if ("file".equals(assoc.getScheme()) && !new File(p).exists()) {
+                    continue;
+                }
+                directDeleteQuiet(context, assoc);
+            }
+        }
+    }
+
     public void deleteLocalFilesAndAssociatedFiles(Context context, List<Uri> fileUris) {
         if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: {}", fileUris);
         new Thread() {
             public void run() {
                 Boolean isDeleteOK;
-                // TODO if directory do not get associate files....
-                // Get list of all files (video and associated)
-                List<Uri> associatedFiles = new ArrayList<>();
+                // Nova fork INSTANT-dialog ordering: resolve everything the ONE
+                // Android delete request needs (videos + EXISTING per-episode
+                // associated files + existing subtitles) with fast local checks
+                // only — NO season/show scans — delete DB rows in one batch, then
+                // launch the system "Allow Nova to delete" dialog immediately.
+                // Season/show shared-artwork cleanup runs afterwards (deferred).
+                deleteFromDatabaseBatch(context, fileUris);
+
+                List<Uri> perEpisodeFiles = new ArrayList<>();
                 for (Uri uri : fileUris) {
-                    associatedFiles.addAll(getAssociatedFiles(uri));
+                    perEpisodeFiles.addAll(getExistingPerEpisodeFiles(uri));
+                    if (!FileUtils.isSlowRemote(uri)) {
+                        perEpisodeFiles.addAll(getExistingSubtitleUris(uri));
+                    }
                 }
-                if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: counter {}", counter);
-                // Delete found associated files
-                for (Uri uri : associatedFiles) {
-                    // Nova fork: most associated candidates (nfo/poster variants) do not
-                    // exist; skip the DB delete dance for missing local files.
-                    if ("file".equals(uri.getScheme()) && uri.getPath() != null
-                            && !new File(uri.getPath()).exists()) {
+                List<Uri> allFiles = new ArrayList<>(fileUris);
+                allFiles.addAll(perEpisodeFiles);
+                Map<String, Uri> resolved = resolveContentUrisBatch(context, allFiles);
+
+                List<Uri> videoContentUris = new ArrayList<>();
+                List<Uri> allContentUris = new ArrayList<>();
+                Set<String> includedPaths = new HashSet<>();
+                for (Uri uri : fileUris) {
+                    Uri cu = uri.getPath() != null ? resolved.get(uri.getPath()) : null;
+                    if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: video to be batch processed: {} -> contentUri {}", uri, cu);
+                    // if contentUri is null file has already been deleted before...
+                    if (cu != null) {
+                        videoContentUris.add(cu);
+                        allContentUris.add(cu);
+                        includedPaths.add(uri.getPath());
+                    } else {
+                        deleteOK(uri);
+                    }
+                }
+                for (Uri assoc : perEpisodeFiles) {
+                    String p = assoc.getPath();
+                    if (p == null || !includedPaths.add(p)) {
                         continue;
                     }
-                    LocalStorageFileEditor editor = new LocalStorageFileEditor(uri, context);
-                    // delete feedback provided through boolean or exception handling
-                    try {
-                        isDeleteOK = editor.deleteFileAndDatabase(context);
-                        // ok only on main video file and if we have feedback already
-                        if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: delete achieved {}, counter {}", uri, counter);
-                    } catch (Exception e) {
-                        log.error("deleteLocalFilesAndAssociatedFiles: failed to delete file {}, counter {}", uri, counter, e);
+                    Uri cu = resolved.get(p);
+                    if (cu != null) {
+                        allContentUris.add(cu);
+                    } else {
+                        directDeleteQuiet(context, assoc);
                     }
                 }
-
-                List<Uri> contentUrisToDelete = new ArrayList<>();
-                Uri contentUri;
-                // Nova fork: delete all MediaStore rows for the batch in chunked
-                // resolver calls instead of one delete per file.
-                deleteFromDatabaseBatch(context, fileUris);
-                for (Uri uri : fileUris) { // handle the video files separately
-                    contentUri = FileUtilsQ.getContentUri(uri);
-                    if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: video to be batch processed: {} -> contentUri {}", uri, contentUri);
-                    // if contentUri is null file has already been deleted before...
-                    if (contentUri != null) contentUrisToDelete.add(contentUri);
-                    else deleteOK(uri);
-                    // delete subs too
+                for (Uri uri : fileUris) {
                     if (!FileUtils.isSlowRemote(uri)) {
-                        SubtitleManager.deleteAssociatedSubs(uri, context);
                         XmlDb.deleteAssociatedResumeDatabase(uri);
                     }
                 }
-                if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: contentUrisToDelete {}", contentUrisToDelete);
-                if (! contentUrisToDelete.isEmpty()) {
+                if (log.isDebugEnabled()) log.debug("deleteLocalFilesAndAssociatedFiles: allContentUris {}", allContentUris);
+                if (! allContentUris.isEmpty()) {
                     if (Build.VERSION.SDK_INT > 29) {
                         if (log.isDebugEnabled()) log.debug("deleteFile: delete failed -> going the Q way");
-                        // isDeleteOK can be null since UI involved in Android Q+
-                        isDeleteOK = FileUtilsQ.deleteAll(FileUtilsQ.getDeleteLauncher(), contentUrisToDelete);
+                        // isDeleteOK can be null since UI involved in Android Q+:
+                        // deleteAll returns right after LAUNCHING the system dialog.
+                        isDeleteOK = FileUtilsQ.deleteAll(FileUtilsQ.getDeleteLauncher(), allContentUris);
                         if (isDeleteOK != null && !isDeleteOK)
-                            deleteNOK(contentUrisToDelete);
-                        else deleteOK(contentUrisToDelete);
+                            deleteNOK(videoContentUris);
+                        else deleteOK(videoContentUris);
                     } else {
                         if (log.isDebugEnabled()) log.debug("deleteFile: delete failed -> going the traditional way");
                         for (Uri uri : fileUris) { // handle the video files separately
@@ -536,6 +660,9 @@ public class Delete {
                         }
                     }
                 }
+                // Deferred: season/show shared artwork cleanup (memoized scans),
+                // now that the system dialog has been launched.
+                deleteSeasonShowArtwork(context, fileUris, includedPaths);
             }
         }.start();
     }

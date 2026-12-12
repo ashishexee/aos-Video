@@ -115,6 +115,8 @@ import com.archos.mediacenter.video.leanback.tvshow.TvshowsByRatingActivity;
 import com.archos.mediacenter.video.player.PrivateMode;
 import com.archos.mediacenter.video.tvshow.TvshowSortOrderEntries;
 import com.archos.mediacenter.video.utils.PrivateModeUIHelper;
+import android.widget.Toast;
+
 import com.archos.mediacenter.video.utils.NovaForkFlags;
 import com.archos.mediacenter.video.utils.ThemeManager;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
@@ -1877,8 +1879,11 @@ public class MainFragment extends BrowseSupportFragment implements LoaderManager
                             throw new IllegalStateException("Sorry developer, this ugly code can work with a MainActivityLeanback only for now!");
                         break;
                     case RESCAN:
-                        // Nova fork: explicit manual rescan also retries not-found files
-                        LocalLibraryRescan.rescanNow(vActivity, true);
+                        // Nova fork: same full force-rescan as Settings -> Storage,
+                        // with visible row feedback (pulse + toast).
+                        LocalLibraryRescan.pulseRescanView(itemViewHolder.view);
+                        LocalLibraryRescan.forceRescanStorage(vActivity);
+                        Toast.makeText(vActivity, R.string.rescanning, Toast.LENGTH_SHORT).show();
                         break;
                     case PRIVATE_MODE:
                         if (!PrivateMode.isActive() && PrivateMode.canShowDialog(vActivity))

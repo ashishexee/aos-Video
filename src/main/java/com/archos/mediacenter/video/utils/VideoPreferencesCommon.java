@@ -20,7 +20,6 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.media.MediaScannerConnection;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -61,7 +60,6 @@ import com.archos.mediaprovider.video.LocalLibraryRescan;
 import com.archos.mediascraper.ai.AiScraperSettings;
 import com.archos.mediascraper.ai.AiTitleNormalizer;
 import com.archos.environment.ArchosUtils;
-import com.archos.filecorelibrary.ExtStorageManager;
 import com.archos.filecorelibrary.jcifs.JcifsUtils;
 import com.archos.filecorelibrary.samba.SambaDiscovery;
 import com.archos.mediacenter.utils.trakt.Trakt;
@@ -1789,24 +1787,11 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                     LoaderUtils.setScrapeInProgress(false);
                 }
 
-                rescanPath(Environment.getExternalStorageDirectory().getAbsolutePath());
-                ExtStorageManager storageManager = ExtStorageManager.getExtStorageManager();
-                final boolean hasExternal = storageManager.hasExtStorage();
-                if (hasExternal) {
-                    for (String s : storageManager.getExtSdcards()) {
-                        rescanPath(s);
-                    }
-                    for (String s : storageManager.getExtUsbStorages()) {
-                        rescanPath(s);
-                    }
-                    for (String s : storageManager.getExtOtherStorages()) {
-                        rescanPath(s);
-                    }
-                }
-                // Nova fork: full local force chain (import kick + retry-not-found scrape
+                // Nova fork: ONE force-rescan implementation shared with the drawer
+                // entries (volume MediaScanner scan + import + retry-not-found scrape
                 // of previously unmatched files). Scoped to this explicit user action so
                 // permanently-unmatchable content isn't retried on every silent trigger.
-                LocalLibraryRescan.rescanNow(getContext(), true);
+                LocalLibraryRescan.forceRescanStorage(getContext());
                 Toast.makeText(getActivity(), R.string.rescanning, Toast.LENGTH_SHORT).show();
                 return true;
             });
@@ -2001,14 +1986,6 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
     }
 
     private static boolean DBG = false;
-
-    private void rescanPath(String s) {
-        isMediaScannerScanning(getActivity().getContentResolver());
-        Uri toIndex = Uri.parse(s);
-        if (toIndex.getScheme() == null)
-            toIndex = Uri.parse("file://" + toIndex.toString());
-        MediaScannerConnection.scanFile(getActivity(), new String[]{toIndex.getPath()}, null, null);
-    }
 
     public static boolean isMediaScannerScanning(ContentResolver cr) {
         boolean result = false;

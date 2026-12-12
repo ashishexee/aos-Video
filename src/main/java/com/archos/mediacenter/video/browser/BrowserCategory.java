@@ -49,6 +49,8 @@ import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.info.VideoInfoActivity;
 import com.archos.mediacenter.video.player.PrivateMode;
 import com.archos.mediacenter.video.utils.NovaForkFlags;
+import android.widget.Toast;
+
 import com.archos.mediacenter.video.utils.ThemeManager;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
 import com.archos.mediacenter.video.utils.WebUtils;
@@ -371,8 +373,11 @@ abstract public class BrowserCategory extends ListFragment {
                     ((MainActivity) getActivity()).startPreference();
                 setSelection(mSelectedItemId); //restore selection
             } else if (item.text == R.string.rescan_storage){
-                // Nova fork: explicit manual rescan also retries not-found files
-                LocalLibraryRescan.rescanNow(getActivity(), true);
+                // Nova fork: same full force-rescan as Settings -> Storage,
+                // with visible row feedback (pulse + toast).
+                LocalLibraryRescan.pulseRescanView(v);
+                LocalLibraryRescan.forceRescanStorage(getActivity());
+                Toast.makeText(getActivity(), R.string.rescanning, Toast.LENGTH_SHORT).show();
                 setSelection(mSelectedItemId); //restore selection
             } else if(item.text  == R.string.activate_private_mode || item.text  == R.string.deactivate_private_mode){
                 if (!PrivateMode.isActive() && PrivateMode.canShowDialog(getActivity())) {
